@@ -7,6 +7,7 @@ import authRoutes from './routes/auth.js';
 import matchRoutes from './routes/matches.js';
 import Ball from './models/Ball.js';
 import { startSimulator } from './services/simulator.js';
+import { startHub } from './ws/hub.js';
 
 const app = express();
 app.use(cors());
@@ -26,4 +27,5 @@ await mongoose.connect(process.env.MONGO_URI);
 await Ball.init();
 startSimulator();
 const server = http.createServer(app); // Step 3 mein WebSocket yahin judega
+startHub(server);
 server.listen(process.env.PORT || 5000, () => console.log('Server running'));
