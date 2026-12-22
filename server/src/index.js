@@ -6,7 +6,9 @@ import mongoose from 'mongoose';
 import authRoutes from './routes/auth.js';
 import matchRoutes from './routes/matches.js';
 import Ball from './models/Ball.js';
+import Prediction from './models/Prediction.js';
 import { startSimulator } from './services/simulator.js';
+import { startScoring } from './services/predictions.js';
 import { startHub } from './ws/hub.js';
 
 const app = express();
@@ -25,7 +27,10 @@ app.use((err, req, res, next) => {
 
 await mongoose.connect(process.env.MONGO_URI);
 await Ball.init();
-startSimulator();
-const server = http.createServer(app); // Step 3 mein WebSocket yahin judega
+await Prediction.init();
+startScoring();
+
+const server = http.createServer(app);
 startHub(server);
 server.listen(process.env.PORT || 5000, () => console.log('Server running'));
+startSimulator();

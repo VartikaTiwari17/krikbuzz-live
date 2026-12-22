@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import Ball from '../models/Ball.js';
+import Prediction from '../models/Prediction.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { getState, bowl, MATCH_ID, TEAMS } from '../services/simulator.js';
+import { getState, bowl, withLock, MATCH_ID, TEAMS } from '../services/simulator.js';
+import { BUCKETS, nextOver, leaderboard } from '../services/predictions.js';
 
 const router = Router();
 
@@ -13,6 +15,7 @@ router.get('/', async (req, res) => {
   res.json({ matches: [{
     id: MATCH_ID, status: 'live', teams: TEAMS.map(t => t.name),
     innings, battingTeam: TEAMS[innings - 1].name, target, lastSeq: seq,
+    nextOver: await nextOver(),
     runs: score.runs, wickets: score.wickets, overs: score.overs, runRate: score.runRate,
   }] });
 });
@@ -25,6 +28,33 @@ router.get('/:id/balls', async (req, res) => {
 
 router.post('/:id/simulate', requireAuth, requireAdmin, async (req, res) => {
   res.json({ ball: await bowl() });
+});
+
+router.post('/:id/predictions', requireAuth, async (req, res) => {
+  const { innings, over, bucket } = req.body || {};
+  if (![1, 2].includes(innings) || !Number.isInteger(over) || !BUCKETS.includes(bucket)) {
+    return res.status(400).json({ error: 'innings, over and bucket (0-5, 6-10, 11+) required' });
+  }
+  // Lock ke andar: check aur save ke beech koi ball nahi aa sakti
+  await withLock(async () => {
+    const next = await nextOver();
+    if (innings !== next.innings || over !== next.over) {
+      return res.status(409).json({ error: 'Predictions are open only for the next over', nextOver: next });
+    }
+    try {
+      const prediction = await Prediction.create({
+        userId: req.user.id, matchId: req.params.id, game: next.game, innings, over, bucket,
+      });
+      res.status(201).json({ prediction });
+    } catch (err) {
+      if (err.code !== 11000) throw err;
+      res.status(409).json({ error: 'Already predicted for this over' });
+    }
+  });
+});
+
+router.get('/:id/leaderboard', async (req, res) => {
+  res.json({ leaderboard: await leaderboard(req.params.id) });
 });
 
 export default router;

@@ -61,13 +61,14 @@ async function bowlOne() {
   return data;
 }
 
-// Ek time par ek hi ball, taaki seq clash na ho
+// Ek time par ek hi kaam (ball ya prediction), taaki seq aur over clash na ho
 let queue = Promise.resolve();
-export function bowl() {
-  const next = queue.then(bowlOne);
+export function withLock(fn) {
+  const next = queue.then(fn);
   queue = next.catch(() => {});
   return next;
 }
+export const bowl = () => withLock(bowlOne);
 
 export function startSimulator() {
   const tick = async () => {
