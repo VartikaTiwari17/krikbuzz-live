@@ -14,6 +14,13 @@ export function startHub(server) {
     }
   });
 
+  events.on('chat', chat => {
+    const message = JSON.stringify(chat);
+    for (const ws of wss.clients) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(message);
+    }
+  });
+
   wss.on('connection', async (ws, req) => {
     ws.on('error', () => {});
     ws.isAlive = true;

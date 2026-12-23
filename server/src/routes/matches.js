@@ -4,6 +4,7 @@ import Prediction from '../models/Prediction.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getState, bowl, withLock, MATCH_ID, TEAMS } from '../services/simulator.js';
 import { BUCKETS, nextOver, leaderboard } from '../services/predictions.js';
+import chatRoutes from './chat.js';
 
 const router = Router();
 
@@ -19,7 +20,7 @@ router.get('/', async (req, res) => {
     runs: score.runs, wickets: score.wickets, overs: score.overs, runRate: score.runRate,
   }] });
 });
-
+router.use('/:id/chat', chatRoutes);
 router.get('/:id/balls', async (req, res) => {
   const since = Number(req.query.since) || 0;
   const balls = await Ball.find({ matchId: req.params.id, seq: { $gt: since } }).sort({ seq: 1 }).lean();
