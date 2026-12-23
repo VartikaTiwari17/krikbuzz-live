@@ -10,6 +10,7 @@ import Prediction from './models/Prediction.js';
 import { startSimulator } from './services/simulator.js';
 import { startScoring } from './services/predictions.js';
 import { startHub } from './ws/hub.js';
+import { startCommentary } from './services/commentary.js';
 
 const app = express();
 app.use(cors());
@@ -29,6 +30,7 @@ await mongoose.connect(process.env.MONGO_URI);
 await Ball.init();
 await Prediction.init();
 startScoring();
+startCommentary();
 
 const server = http.createServer(app);
 startHub(server);

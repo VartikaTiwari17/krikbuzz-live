@@ -1,0 +1,66 @@
+import Ball from '../models/Ball.js';
+import { events } from './simulator.js';
+import { complete } from './llm.js';
+
+const SYSTEM = `You are a cricket commentator. Write ONE line (max 20 words) about this single delivery using ONLY the facts in the JSON.
+Never mention any number, score, statistic, player or team that is not in the JSON. No hashtags, no emojis.`;
+
+// Minute mein itni hi LLM calls, taaki Ask aur moderation ke liye Groq ki limit bachi rahe
+const PER_MIN = Number(process.env.COMMENTARY_PER_MIN) || 10;
+const calls = [];
+
+function hasBudget(important) {
+  const now = Date.now();
+  while (calls.length && now - calls[0] > 60_000) calls.shift();
+  // Sadharan balls ko sirf aadha budget; wicket/boundary/extras ko poora
+  const cap = important ? PER_MIN : Math.floor(PER_MIN / 2);
+  if (calls.length >= cap) return false;
+  calls.push(now);
+  return true;
+}
+
+// LLM na chale ya budget khatam ho, tab bhi har ball ko ek sahi line milti hai
+function fallback(b) {
+  if (b.wicket) return `OUT! ${b.bowler} gets ${b.batter}.`;
+  if (b.extra === 'wide') return `Wide from ${b.bowler}, ${b.extraRuns} extra.`;
+  if (b.extra === 'noball') return `No ball from ${b.bowler}, ${b.runs} off the bat.`;
+  if (b.runs === 0) return `Dot ball, ${b.batter} defends ${b.bowler}.`;
+  if (b.runs === 4) return `FOUR! ${b.batter} finds the boundary off ${b.bowler}.`;
+  if (b.runs === 6) return `SIX! ${b.batter} sends ${b.bowler} over the rope.`;
+  return `${b.batter} takes ${b.runs} off ${b.bowler}.`;
+}
+
+// Line mein sirf wahi numbers ho sakte hain jo is ball ke data mein hain
+function grounded(text, b) {
+  const allowed = new Set([b.runs, b.extraRuns, b.runs + b.extraRuns, b.over, b.over + 1, b.ball].map(String));
+  allowed.add(`${b.over}.${b.ball}`);
+  return (text.match(/\d+(?:\.\d+)?/g) || []).every(n => allowed.has(n));
+}
+
+async function lineFor(b) {
+  const important = b.wicket || Boolean(b.extra) || b.runs >= 4;
+  if (!hasBudget(important)) return fallback(b);
+  const raw = await complete({
+    kind: 'commentary',
+    system: SYSTEM,
+    user: JSON.stringify({
+      delivery: `${b.over}.${b.ball}`, batter: b.batter, bowler: b.bowler,
+      runsOffBat: b.runs, extra: b.extra, extraRuns: b.extraRuns, wicket: b.wicket,
+    }),
+    maxTokens: 250, timeoutMs: 4000, temperature: 0.7,
+  });
+  const text = raw?.split('\n')[0].replace(/^["']|["']$/g, '').trim();
+  return text && text.length <= 160 && grounded(text, b) ? text : fallback(b);
+}
+
+export function startCommentary() {
+  events.on('ball', ball => {
+    // await nahi: live feed kabhi nahi rukta
+    lineFor(ball)
+      .then(async text => {
+        await Ball.updateOne({ matchId: ball.matchId, seq: ball.seq }, { commentary: text });
+        events.emit('commentary', { type: 'commentary', ballSeq: ball.seq, text });
+      })
+      .catch(err => console.error('Commentary:', err.message));
+  });
+}

@@ -21,6 +21,13 @@ export function startHub(server) {
     }
   });
 
+    events.on('commentary', line => {
+    const message = JSON.stringify(line);
+    for (const ws of wss.clients) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(message);
+    }
+  });
+
   wss.on('connection', async (ws, req) => {
     ws.on('error', () => {});
     ws.isAlive = true;

@@ -5,6 +5,8 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getState, bowl, withLock, MATCH_ID, TEAMS } from '../services/simulator.js';
 import { BUCKETS, nextOver, leaderboard } from '../services/predictions.js';
 import chatRoutes from './chat.js';
+import { allow } from '../services/rateLimit.js';
+import { answerQuestion } from '../services/ask.js';
 
 const router = Router();
 
@@ -56,6 +58,17 @@ router.post('/:id/predictions', requireAuth, async (req, res) => {
 
 router.get('/:id/leaderboard', async (req, res) => {
   res.json({ leaderboard: await leaderboard(req.params.id) });
+});
+
+router.post('/:id/ask', requireAuth, async (req, res) => {
+  const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+  if (!question || question.length > 200) return res.status(400).json({ error: 'question required (max 200 chars)' });
+  const limit = allow(`ask:${req.user.id}`);
+  if (!limit.ok) {
+    res.set('Retry-After', String(limit.retryAfter));
+    return res.status(429).json({ error: 'Too many questions. Max 5 per 10 seconds.' });
+  }
+  res.json({ answer: await answerQuestion(question) });
 });
 
 export default router;
