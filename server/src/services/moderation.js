@@ -1,6 +1,6 @@
-// Layer 1: turant local filter. Layer 2: Groq LLM, jo Hinglish aur chhupe hue abuse pakadta hai.
-const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
+import { complete } from './llm.js';
 
+// Layer 1: turant local filter. Layer 2: Groq LLM, jo Hinglish aur chhupe hue abuse pakadta hai.
 const BLOCKLIST = [
   /\b(idiot|stupid|moron|dumbass|bastard|asshole|bitch)\b/i,
   /\b(kill yourself|kys|go die)\b/i,
@@ -15,34 +15,13 @@ abusive=false for normal banter and criticism of play, e.g. "terrible shot", "bo
 
 export async function isAbusive(text) {
   if (BLOCKLIST.some(re => re.test(text))) return true;
-  if (!process.env.GROQ_API_KEY) return false;
-
-  try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-      body: JSON.stringify({
-        model: MODEL,
-        temperature: 0,
-        max_tokens: 400, // reasoning model: tokens sochne mein bhi lagte hain
-        reasoning_effort: 'low',
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: JSON.stringify({ message: text }) },
-        ],
-      }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) {
-      console.warn('Moderation: Groq status', res.status);
-      return false;
-    }
-    const data = await res.json();
-    const content = data.choices?.[0]?.message?.content || '';
-    const match = content.match(/"abusive"\s*:\s*(true|false)/i);
-    return match ? match[1].toLowerCase() === 'true' : false;
-  } catch (err) {
-    console.warn('Moderation: LLM failed:', err.message);
-    return false; // LLM down ho to chat chalti rahe; local filter pehle hi lag chuka hai
-  }
+  const raw = await complete({
+    kind: 'moderation',
+    system: SYSTEM_PROMPT,
+    user: JSON.stringify({ message: text }),
+    maxTokens: 400,
+    timeoutMs: 5000,
+  });
+  const match = raw?.match(/"abusive"\s*:\s*(true|false)/i);
+  return match ? match[1].toLowerCase() === 'true' : false; // LLM na mile to chat chalti rahe, local filter lag chuka hai
 }

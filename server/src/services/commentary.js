@@ -1,20 +1,21 @@
 import Ball from '../models/Ball.js';
 import { events } from './simulator.js';
-import { complete } from './llm.js';
+import { complete, llmAvailable } from './llm.js';
 
 const SYSTEM = `You are a cricket commentator. Write ONE line (max 20 words) about this single delivery using ONLY the facts in the JSON.
 Never mention any number, score, statistic, player or team that is not in the JSON. No hashtags, no emojis.`;
 
-// Minute mein itni hi LLM calls, taaki Ask aur moderation ke liye Groq ki limit bachi rahe
-const PER_MIN = Number(process.env.COMMENTARY_PER_MIN) || 10;
+// Free tier par: sirf khaas balls par AI, minute mein kam calls. Paid tier par COMMENTARY_ALL=1 aur COMMENTARY_PER_MIN=24
+const ALL_BALLS = process.env.COMMENTARY_ALL === '1';
+const PER_MIN = Number(process.env.COMMENTARY_PER_MIN) || 4;
 const calls = [];
 
-function hasBudget(important) {
+function wantsAI(b) {
+  if (!ALL_BALLS && !(b.wicket || b.extra || b.runs >= 4)) return false;
+  if (!llmAvailable('commentary')) return false;
   const now = Date.now();
   while (calls.length && now - calls[0] > 60_000) calls.shift();
-  // Sadharan balls ko sirf aadha budget; wicket/boundary/extras ko poora
-  const cap = important ? PER_MIN : Math.floor(PER_MIN / 2);
-  if (calls.length >= cap) return false;
+  if (calls.length >= PER_MIN) return false;
   calls.push(now);
   return true;
 }
@@ -38,8 +39,7 @@ function grounded(text, b) {
 }
 
 async function lineFor(b) {
-  const important = b.wicket || Boolean(b.extra) || b.runs >= 4;
-  if (!hasBudget(important)) return fallback(b);
+  if (!wantsAI(b)) return fallback(b);
   const raw = await complete({
     kind: 'commentary',
     system: SYSTEM,
