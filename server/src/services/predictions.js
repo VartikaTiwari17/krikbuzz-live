@@ -1,8 +1,9 @@
 import Ball from '../models/Ball.js';
 import Prediction from '../models/Prediction.js';
 import { events, getState, MATCH_ID } from './simulator.js';
+import { BUCKETS, pointsFor } from './rules.js';
 
-export const BUCKETS = ['0-5', '6-10', '11+'];
+export { BUCKETS };
 
 export async function nextOver() {
   const { game, innings, inningsOver } = await getState();
@@ -17,16 +18,25 @@ async function scoreOver({ matchId, game, innings, over }) {
   if (balls.filter(b => !b.extra).length < 6 && !(await getState()).inningsOver) return;
 
   const runs = balls.reduce((sum, b) => sum + b.runs + b.extraRuns, 0);
-  const actual = runs <= 5 ? 0 : runs <= 10 ? 1 : 2;
-  for (const [i, bucket] of BUCKETS.entries()) {
-    const distance = Math.abs(i - actual);
-    const points = distance === 0 ? 10 : distance === 1 ? 3 : 0;
-    await Prediction.updateMany({ matchId, game, innings, over, bucket, points: null }, { points });
+  for (const bucket of BUCKETS) {
+    await Prediction.updateMany(
+      { matchId, game, innings, over, bucket, points: null },
+      { points: pointsFor(bucket, runs) },
+    );
   }
+}
+
+async function sweep() {
+  const pending = await Prediction.aggregate([
+    { $match: { points: null } },
+    { $group: { _id: { matchId: '$matchId', game: '$game', innings: '$innings', over: '$over' } } },
+  ]);
+  for (const { _id } of pending) await scoreOver(_id);
 }
 
 export function startScoring() {
   events.on('ball', ball => scoreOver(ball).catch(err => console.error('Scoring:', err.message)));
+  sweep().catch(err => console.error('Scoring sweep:', err.message));
 }
 
 export function leaderboard(matchId) {
