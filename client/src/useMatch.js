@@ -28,8 +28,9 @@ export function useMatch() {
 
   const applyBall = useCallback(b => {
     const prev = scoreRef.current;
+    const fresh = !prev || prev.innings !== b.innings || prev.game !== b.game;
     let next;
-    if (!prev || prev.innings !== b.innings || prev.game !== b.game) {
+    if (fresh) {
       const target = prev && b.innings === 2 && b.game === prev.game ? prev.runs + 1 : null;
       next = { runs: 0, wickets: 0, legalBalls: 0, innings: b.innings, game: b.game, target };
     } else {
@@ -40,7 +41,7 @@ export function useMatch() {
     next.legalBalls += b.extra ? 0 : 1;
     scoreRef.current = next;
     setScore(next);
-    setBalls(list => [...list, b].slice(-FEED_SIZE));
+    setBalls(list => (fresh ? [b] : [...list, b].slice(-FEED_SIZE)));
 
     const over = next.wickets >= 10 || next.legalBalls >= 120 || (next.target !== null && next.runs >= next.target);
     if (!over) setNextOver({ innings: b.innings, over: b.over + 1 });
@@ -101,11 +102,14 @@ export function useMatch() {
         request('/matches/demo/chat'),
       ]);
       seq.current = m.lastSeq;
-      const game = recent.at(-1)?.game ?? 1;
+      const last = recent.at(-1);
+      const game = last?.game ?? 1;
+      // Sirf current innings ke balls feed mein
+      const current = recent.filter(b => last && b.game === last.game && b.innings === last.innings);
       scoreRef.current = { runs: m.runs, wickets: m.wickets, legalBalls: parseLegal(m.overs), innings: m.innings, game, target: m.target };
       setTeams(m.teams);
       setScore(scoreRef.current);
-      setBalls(recent);
+      setBalls(current);
       setChat(messages);
       setNextOver(m.nextOver);
       setState({ phase: 'ready', error: '' });

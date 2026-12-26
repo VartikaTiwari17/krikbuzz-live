@@ -3,7 +3,7 @@ import { events } from './simulator.js';
 import { complete, llmAvailable } from './llm.js';
 
 const SYSTEM = `You are a cricket commentator. Write ONE line (max 20 words) about this single delivery using ONLY the facts in the JSON.
-Never mention any number, score, statistic, player or team that is not in the JSON. No hashtags, no emojis.`;
+Do not mention over numbers, ball numbers or positions in the innings; the data labels them with a zero-based counter. Never mention any number, score, statistic, player or team that is not in the JSON. No hashtags, no emojis.`;
 
 // Free tier par: sirf khaas balls par AI, minute mein kam calls. Paid tier par COMMENTARY_ALL=1 aur COMMENTARY_PER_MIN=24
 const ALL_BALLS = process.env.COMMENTARY_ALL === '1';
@@ -33,8 +33,7 @@ function fallback(b) {
 
 // Line mein sirf wahi numbers ho sakte hain jo is ball ke data mein hain
 function grounded(text, b) {
-  const allowed = new Set([b.runs, b.extraRuns, b.runs + b.extraRuns, b.over, b.over + 1, b.ball].map(String));
-  allowed.add(`${b.over}.${b.ball}`);
+  const allowed = new Set([b.runs, b.extraRuns, b.runs + b.extraRuns].map(String));
   return (text.match(/\d+(?:\.\d+)?/g) || []).every(n => allowed.has(n));
 }
 
@@ -44,7 +43,7 @@ async function lineFor(b) {
     kind: 'commentary',
     system: SYSTEM,
     user: JSON.stringify({
-      delivery: `${b.over}.${b.ball}`, batter: b.batter, bowler: b.bowler,
+      batter: b.batter, bowler: b.bowler,
       runsOffBat: b.runs, extra: b.extra, extraRuns: b.extraRuns, wicket: b.wicket,
     }),
     maxTokens: 250, timeoutMs: 4000, temperature: 0.7,
